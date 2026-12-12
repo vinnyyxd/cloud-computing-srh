@@ -1,3 +1,315 @@
+# Helix Pharma — Freight Analytics Platform
+
+SRH Hamburg | Cloud Computing and Data Architectures
+
+## 1. Launch customer
+
+Helix Pharma (SHP07) transports temperature-sensitive
+pharmaceuticals by air.
+
+| Requirement | Target |
+|---|---|
+| Transport mode | AIR |
+| Operational freshness | 60 seconds |
+| On-time reliability | 99% per lane |
+| Monthly cloud budget | USD 60 |
+
+- GCP project: cc-varun-515116
+- Region: europe-west3 (Frankfurt)
+- Infrastructure as Code: Terraform
+- Continuous integration: GitHub Actions
+
+## 2. Implemented coursework architecture
+
+The coursework platform processes AIR and OCEAN shipment
+events. Helix Pharma primarily requires the AIR path.
+
+```mermaid
+flowchart TB
+    AIR["AIR generator"] --> APP["App Engine webhook"]
+    APP --> PUB["Pub/Sub air-events"]
+    PUB --> RAW["BigQuery air_events_raw"]
+    PUB --> SUB["air-events-dataflow"]
+    PUB --> DEBUG["Debug subscription"]
+
+    OCEAN["OCEAN generator"] --> KAFKA["Kafka on GKE"]
+    KAFKA --> DF["Apache Beam / Dataflow"]
+    SUB --> DF
+
+    DF --> GCS["GCS raw archive"]
+    DF --> LIVE["BigQuery live_events"]
+    DF --> AGG["BigQuery departures_by_port"]
+    LIVE --> STATUS["BigQuery live_status"]
+
+    GCS --> SPARK["Dataproc Spark"]
+    SPARK --> BATCH["BigQuery reliability batch"]
+    KAFKA --> REPLAY["Dataflow replay"]
+    REPLAY --> STREAM["BigQuery reliability stream"]
+
+    GCS -.-> DELTA["Databricks Delta Lake"]
+    DELTA --> ML["MLflow experiments"]
+
+    SUB -.-> MON["Cloud Monitoring"]
+    DF -.-> MON
+    MON --> EMAIL["Email notifications"]
+```
+
+The individual components were tested during coursework.
+Continuous operation of the complete platform is not
+currently enabled.
+
+The existing Dataflow launch script requires both Kafka
+connectivity and the AIR Pub/Sub subscription.
+
+## 3. Proposed production architecture
+
+The selected customer-specific design is lightweight Lambda:
+
+- Pub/Sub for managed AIR event ingestion.
+- Cloud Run for event-driven validation and processing.
+- BigQuery for operational and historical analytics.
+- Cloud Storage for raw data and daily rate files.
+- Scheduled processing for historical reporting.
+
+See [Helix Pharma architecture](docs/architecture/helix-pharma.md).
+
+Cloud Run is a proposed component, not a verified deployment.
+The Session 10 inspection returned no Cloud Run services
+in europe-west3.
+
+The proposed architecture still requires workload, cost
+and end-to-end freshness validation.
+
+## 4. Deployment from scratch
+
+### Prerequisites
+
+- Google Cloud project with billing enabled.
+- Required IAM permissions and service APIs.
+- Google Cloud CLI, Terraform, Python and Git.
+- Docker and kubectl for Kubernetes experiments.
+- Databricks Free Edition for lakehouse experiments.
+
+Follow the [GCP setup guide](setup/gcp.md).
+
+Configure the intended GCP project before deployment.
+For each Terraform directory, configure the required local
+variables, initialize, validate and review the plan before
+applying it.
+
+Never commit credentials, private tfvars, state files
+or saved Terraform plans.
+
+### Deployment order
+
+| Order | Session | Deployment |
+|---|---|---|
+| 1 | Session 01 | Terraform: raw GCS bucket and IAM |
+| 2 | Session 02 | Terraform: BigQuery dataset and tables; load.sh |
+| 3 | Session 03 | Customer metrics and architecture decisions |
+| 4 | Session 04 | Terraform: Artifact Registry, GKE and node pool |
+| 5 | Session 05 | Strimzi operator and Kafka manifests |
+| 6 | Session 06 | Terraform: Pub/Sub and IAM; App Engine webhook |
+| 7 | Session 07 | Terraform: Dataflow support resources and outputs |
+| 8 | Session 08 | Terraform: Dataproc support resources; batch and replay |
+| 9 | Session 09 | Export data and execute Databricks notebook |
+| 10 | Session 10 | Terraform: monitoring, dashboard and budget |
+
+The detailed deployment commands are provided in the
+corresponding session workshops linked below.
+
+### Streaming dependencies
+
+Before launching Session 7 Dataflow:
+
+1. Create the raw archive bucket and freight dataset.
+2. Deploy GKE and Kafka resources.
+3. Deploy the AIR Pub/Sub topic and subscriptions.
+4. Apply Session 7 Terraform.
+5. Configure the Kafka VPC listener using
+   starter/kafka/open-kafka-to-vpc.sh.
+6. Activate the Python environment and install requirements.
+7. From starter/pipeline, run run-on-dataflow.sh.
+
+The launch script uses one e2-standard-2 worker and
+writes to Cloud Storage and BigQuery.
+
+Launching the pipeline starts billable compute.
+
+### Batch and lakehouse experiments
+
+Session 8 starter scripts:
+
+- run-batch.sh
+- run-replay.sh
+- build-stream-table.sh
+
+These compare historical OCEAN carrier reliability
+using Lambda and Kappa processing.
+
+Session 9 uses starter/export.sh to export the historical
+archive and comparison tables into Databricks.
+
+Databricks is an analytical experiment rather than a
+required component of the Helix Pharma live path.
+
+## 5. Manual deployment and configuration
+
+Terraform manages the declared cloud infrastructure.
+Additional operations outside Terraform include:
+
+- Configuring project billing and local variables.
+- Building and pushing generator container images.
+- Applying Kubernetes application and Kafka manifests.
+- Installing the Strimzi operator.
+- Deploying the App Engine webhook.
+- Launching Dataflow and Dataproc processing jobs.
+- Creating the Databricks Volume and uploading data.
+- Enabling GitHub Actions and repository access.
+
+Refer to the corresponding workshops for detailed steps.
+
+A complete independent inventory of manually created
+console resources has not yet been established.
+
+## 6. Continuous integration
+
+The [CI workflow](.github/workflows/ci.yml) checks:
+
+- Recursive Terraform formatting.
+- Terraform initialization and validation.
+- Event generator unit tests.
+- Session 7 transformation unit tests.
+
+Session 10 demonstrated a failing Terraform formatting
+check on a pull request, followed by a successful fix
+and merge into main.
+
+The final main-branch CI run was verified green.
+
+CI validates the code but does not deploy infrastructure.
+
+## 7. Monitoring and operational readiness
+
+Session 10 Terraform manages:
+
+- Cloud Monitoring email notification channel.
+- Pub/Sub backlog-age alert policy.
+- Platform monitoring dashboard.
+- Monthly cloud budget.
+- Required monitoring and billing-budget APIs.
+
+### Freshness alert
+
+The alert condition monitors the oldest unacknowledged
+message on air-events-dataflow.
+
+- Threshold: 60 seconds.
+- Condition duration: 60 seconds.
+- Notification: email.
+
+The dashboard displays undelivered messages, oldest
+unacknowledged message age and Dataflow system lag.
+
+A synthetic message was published with a temporary
+180-second alert threshold.
+
+An incident and email were observed approximately
+10 minutes after publication.
+
+The synthetic message was removed from the relevant
+subscriptions and raw BigQuery table. Recovery was
+verified and the 60-second threshold restored.
+
+Metric ingestion and evaluation introduce additional
+delay. This alert does not guarantee 60-second freshness.
+
+### Budget monitoring
+
+The configured budget is EUR 60 per month because the
+billing account uses EUR. The customer target is USD 60.
+
+Notifications:
+
+- 50% actual spend.
+- 90% actual spend.
+- 100% forecast spend.
+
+The budget sends notifications rather than imposing
+a hard spending cap.
+
+## 8. Customer performance
+
+| Requirement | Observed result | Assessment |
+|---|---|---|
+| Freshness: 60 seconds | 3 seconds in Session 7 | Single observation; sustained SLA unverified |
+| Reliability: 99% per lane | 96.97%, 97.62%, 97.67% | Revalidated in Session 10; all lanes fail |
+| Budget: USD 60 | Dataflow estimated at EUR 147.89/month | Exceeds nominal EUR 60 budget |
+| Monitoring | Incident, email and recovery verified | Functional |
+
+The freshness observation measured the age of the latest
+event in BigQuery, not a sustained end-to-end latency
+distribution or a customer-specific latency percentile.
+
+Departure aggregations showed approximately 10 minutes
+of lag during the streaming experiment.
+
+Shipment reliability measures physical carrier performance,
+not cloud infrastructure availability.
+
+See [metrics](docs/metrics.md) and
+[cost estimate](docs/cost-estimate.md).
+
+## 9. Teardown and cost control
+
+After completing experiments:
+
+1. Stop event generators and unnecessary producers.
+2. Gracefully drain active Dataflow streaming jobs.
+3. Delete temporary Dataproc compute clusters after jobs finish.
+4. Scale the GKE node pool to zero using Session 4 configuration.
+5. Verify that no unnecessary Compute Engine VMs remain.
+6. Review App Engine versions and other deployed services.
+7. Preserve required BigQuery tables, GCS archives and Kafka disks.
+8. Retain Session 10 monitoring and budget resources.
+
+Read-only verification commands:
+
+```bash
+gcloud dataflow jobs list --region=europe-west3 --status=active
+gcloud dataproc clusters list --region=europe-west3
+gcloud compute instances list
+gcloud container clusters list
+gcloud app versions list
+gcloud run services list --region=europe-west3
+```
+
+An empty compute inventory does not guarantee zero cost.
+GKE management, persistent disks, storage, networking
+and managed-service charges may continue.
+
+Do not destroy shared infrastructure or archived data
+without reviewing the consequences.
+
+## 10. Project documentation
+
+- [Customer architecture](docs/architecture/helix-pharma.md)
+- [Architecture decision records](docs/adr/)
+- [Reliability metrics](docs/metrics.md)
+- [Kubernetes](docs/kubernetes.md)
+- [Kafka](docs/kafka.md)
+- [Pub/Sub](docs/pubsub.md)
+- [Dataflow](docs/dataflow.md)
+- [Lambda versus Kappa](docs/lambda-vs-kappa.md)
+- [Databricks notebook](docs/freight-lakehouse.ipynb)
+- [Week 3 assessment](docs/week-3.md)
+- [Production cost estimate](docs/cost-estimate.md)
+- [Project report](docs/project-report.md)
+
+---
+
+# Original course information
+
 # Cloud Computing and Data Architectures — SRH Hamburg, Winter 2026
 
 Over five weeks you build a freight-analytics data platform on Google Cloud, layer by layer, then redesign it and defend it at an architecture board.
