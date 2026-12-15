@@ -12,7 +12,8 @@ pharmaceuticals by air.
 | Transport mode | AIR |
 | Operational freshness | 60 seconds |
 | On-time reliability | 99% per lane |
-| Monthly cloud budget | USD 60 |
+| Original monthly cloud budget | USD 60 |
+| Revised launch budget (Session 11) | USD 200 |
 
 - GCP project: cc-varun-515116
 - Region: europe-west3 (Frankfurt)
@@ -79,6 +80,68 @@ in europe-west3.
 
 The proposed architecture still requires workload, cost
 and end-to-end freshness validation.
+
+### Session 11: Multi-tenant production redesign
+
+Status: Proposed, not deployed.
+
+The evolution brief expands the platform to 25 shippers
+and four times the current event volume.
+
+| Requirement | V2 target |
+|---|---|
+| Shippers | 25 |
+| Event volume | 4x current volume |
+| Helix operational freshness | 60 seconds |
+| Carrier reliability | 99% per lane |
+| Monthly platform availability | 99.5% |
+| Regional RPO | At most one hour |
+| Proposed regional RTO | Two hours |
+| Tenant data deletion | Within 30 days, subject to approved retention exceptions |
+| Helix audit retention | Seven years |
+| Incident acknowledgement | Within ten minutes, 24/7 |
+| Average monthly budget | USD 100 per shipper |
+| Total monthly budget | USD 2,500 |
+
+V2 retains shared Pub/Sub, Dataflow, Cloud Storage
+and BigQuery while introducing authenticated ingestion,
+tenant isolation, archive-first processing, scheduled
+SQL, secondary-region recovery and automated deployment.
+
+Routine Kafka/GKE and Dataproc dependencies are removed
+only after successful migration and validation.
+
+The redesign also introduces controlled customer API
+access, privacy-preserving benchmark publication and
+Helix-specific audit and incident management.
+
+#### Projected economics
+
+| Metric | Estimate |
+|---|---:|
+| Monthly cost for 25 shippers | USD 1,938.00 |
+| Average monthly cost per shipper | USD 77.52 |
+| Monthly budget headroom | USD 562.00 |
+| Marginal cost of shipper 26 | USD 41.28 |
+| Three-week additional migration cost | USD 517.81 |
+
+These are planning estimates, not measured production
+costs. The marginal estimate assumes spare capacity.
+
+The revised USD 200 launch budget does not change
+historical Session 10 measurements or the configured
+EUR 60 coursework budget alert.
+
+The six-week migration uses historical backfill,
+parallel processing, reconciliation, controlled
+cutover and rollback gates to protect existing data.
+
+See the [V2 architecture](docs/architecture/v2.md)
+and [migration plan](docs/redesign/migration-plan.md).
+
+Production deployment requires validation of costs,
+freshness, availability, recovery, tenant isolation,
+retention and incident acknowledgement.
 
 ## 4. Deployment from scratch
 
@@ -305,6 +368,10 @@ without reviewing the consequences.
 - [Week 3 assessment](docs/week-3.md)
 - [Production cost estimate](docs/cost-estimate.md)
 - [Project report](docs/project-report.md)
+- [Implemented V1 architecture](docs/architecture/v1.md)
+- [Proposed V2 architecture](docs/architecture/v2.md)
+- [Redesign impact analysis](docs/redesign/impact.md)
+- [Migration plan](docs/redesign/migration-plan.md)
 
 ---
 

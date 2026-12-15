@@ -1,165 +1,90 @@
+
 # Project report
 
 **Launch customer:** Helix Pharma (SHP07)
 **Platform:** Freight analytics on Google Cloud
 **Project:** cc-varun-515116
-**Assessment:** Sessions 1-10, December 2026
+**Assessment:** Sessions 1–12, December 2026
 
-## 1. Architecture and why
+## 1. Architecture and rationale
 
-Helix Pharma transports pharmaceuticals by air and requires
-shipment visibility within 60 seconds, 99% on-time arrivals
-on every lane and a monthly cloud budget of USD 60.
+Helix Pharma transports pharmaceuticals by air, with shipment visibility required within 60 seconds and an on-time arrival target of 99% across every lane. The original monthly cloud budget was USD 60.
 
-I built a freight analytics platform supporting both AIR
-and OCEAN shipment events. The AIR generator sends events
-to an App Engine webhook, which validates and publishes
-them to Pub/Sub. Independent subscriptions support raw
-BigQuery ingestion, debugging and Dataflow processing.
+I developed a freight analytics platform capable of handling both AIR and OCEAN shipment events. AIR events are received through an App Engine webhook, which validates and publishes them to Pub/Sub. Independent subscriptions allow raw BigQuery ingestion, debugging and Dataflow processing to operate separately.
 
-OCEAN events enter Kafka running on GKE. Apache Beam on
-Dataflow consumes both messaging sources, validates events,
-deduplicates by event ID, archives raw data in Cloud Storage
-and writes processed events to BigQuery. The live_status
-view provides the latest recorded shipment status.
+OCEAN events are received through Kafka, hosted on GKE. Apache Beam on Dataflow consumes events from both messaging systems, validates them, removes duplicates using event IDs, archives raw data in Cloud Storage and writes processed records to BigQuery. The `live_status` view provides the latest recorded shipment status.
 
-Dataproc Spark processes archived data for historical
-carrier reliability. Databricks provides a separate
-environment for Delta Lake and machine learning experiments.
+Historical carrier reliability is calculated using Dataproc Spark, whilst Databricks provides a separate environment for Delta Lake and machine learning experiments.
 
-Terraform manages declared infrastructure, GitHub Actions
-validates Terraform and Python code, and Cloud Monitoring
-tracks backlog age, undelivered messages and processing lag.
+Infrastructure is managed through Terraform, with GitHub Actions validating Terraform and Python code. Cloud Monitoring provides visibility into backlog age, undelivered messages and processing lag.
 
-The architecture separates ingestion, processing, storage
-and analytics so components can evolve independently.
+Separating ingestion, processing, storage and analytics allows individual components to evolve independently.
 
-For Helix Pharma, I selected a lightweight Lambda design
-as the proposed production direction: managed Pub/Sub,
-event-driven Cloud Run processing, BigQuery and scheduled
-historical processing. This removes the need for dedicated
-Kafka infrastructure on the AIR-only path.
+Given Helix Pharma's reliance on air freight, I selected a lightweight Lambda architecture as the proposed production direction, comprising managed Pub/Sub, event-driven Cloud Run processing, BigQuery and scheduled historical processing. This would remove the need for dedicated Kafka infrastructure on the AIR-only path.
 
-The coursework architecture was implemented and tested
-component by component. The proposed Cloud Run alternative
-has not yet been deployed or validated.
+Whilst the coursework architecture was implemented and tested component by component, the proposed Cloud Run alternative has yet to be deployed or validated.
 
 See [architecture and deployment instructions](../README.md).
 
-## 2. Service choices and tradeoffs
+## 2. Service choices and trade-offs
 
 ### Kafka versus Pub/Sub
 
-Kafka demonstrated partition ordering, replication,
-consumer groups, failover and offset replay. These are
-valuable capabilities, but operating Kafka on GKE introduces
-broker management, persistent storage and cluster costs.
+Kafka demonstrated partition ordering, replication, consumer groups, failover and offset replay. Although these capabilities are valuable, hosting Kafka on GKE introduces additional operational responsibilities and costs associated with broker management, persistent storage and cluster maintenance.
 
-Pub/Sub is preferred for Helix Pharma because managed
-messaging reduces operational overhead. Session 6 measured
-an average event-to-publish delay of approximately 97 ms,
-although this excludes downstream processing latency.
+Pub/Sub was considered more suitable for Helix Pharma, given the lower operational overhead of managed messaging. Session 6 recorded an average event-to-publish delay of approximately 97 ms, although this measurement excludes downstream processing.
 
-Estimated gross GKE management cost alone is EUR 66.16
-per month before applicable savings and worker costs.
+GKE management alone would cost an estimated EUR 66.16 per month, before applicable savings and worker costs.
 
 ### Lambda versus Kappa
 
-Session 8 compared rebuilding historical OCEAN reliability
-from Cloud Storage using Spark with replaying Kafka events
-through Dataflow.
+During Session 8, I compared rebuilding historical OCEAN reliability from Cloud Storage using Spark with replaying Kafka events through Dataflow.
 
-The batch rebuild took approximately 3 minutes, compared
-with approximately 23 minutes and 45 seconds for replay.
-All 18 recognized carrier/date groups matched, with one
-additional NULL group in the batch result.
+The batch rebuild took approximately 3 minutes, whereas replay took approximately 23 minutes and 45 seconds. All 18 recognised carrier/date groups matched, with the batch result containing one additional NULL group.
 
-Lambda was approximately 7.9 times faster in this
-experiment. This supports retaining separate live and
-historical processing, but does not prove that Lambda is
-universally faster.
+In this particular experiment, Lambda proved approximately 7.9 times faster. Whilst this supports retaining separate live and historical processing, it does not establish that Lambda is universally faster.
 
-The tradeoff is maintaining consistent transformation
-logic across two processing paths.
+The principal trade-off is the need to maintain consistent transformation logic across both processing paths.
 
 ### BigQuery versus Databricks
 
-BigQuery is the primary analytical platform because it
-integrates with the existing GCP pipeline and supports
-operational SQL queries without a dedicated analytics cluster.
+I selected BigQuery as the primary analytical platform because it integrates with the existing GCP pipeline and supports operational SQL queries without requiring a dedicated analytics cluster.
 
-Databricks demonstrated valuable historical processing,
-Delta Lake time travel, restoration and MLflow tracking.
-However, it is not required in the live customer path.
-
-Databricks Free Edition results do not establish commercial
-production costs.
+Databricks proved useful for historical processing, Delta Lake time travel, restoration and MLflow tracking. Nevertheless, it is not essential to the live customer path, and the Free Edition experiments do not establish commercial production costs.
 
 See the [architecture decision records](adr/).
 
-## 3. What I tried, what failed, what I changed
+## 3. What I tried, what failed and what I changed
 
-**Kubernetes and Kafka:** I tested container deployment,
-self-healing, scaling, rollout, rollback and broker failover.
-Kafka replay and independent consumer groups were verified.
-The experiments demonstrated functionality, but also exposed
-the operational burden of managing dedicated infrastructure.
+**Kubernetes and Kafka:** I tested container deployment, self-healing, scaling, rollout, rollback and broker failover, alongside Kafka replay and independent consumer groups. Although these experiments demonstrated the required functionality, they also highlighted the operational burden of dedicated infrastructure.
 
-**Event processing:** Initial transformation logic did not
-adequately handle malformed events, used processing time
-instead of event time, and deduplicated using shipment IDs.
-I changed validation, timestamp extraction and deduplication
-to use event IDs. All 13 transformation tests passed.
+**Event processing:** The initial transformation logic handled malformed events inadequately, relied on processing time rather than event time, and deduplicated records using shipment IDs. I revised the validation, timestamp extraction and deduplication logic to use event IDs for deduplication. All 13 transformation tests subsequently passed.
 
-**Streaming aggregation:** Live event freshness reached
-3 seconds in one observation, but departure aggregations
-showed approximately 10 minutes of lag. Watermark behaviour
-is a possible explanation, not a confirmed root cause.
+**Streaming aggregation:** Whilst live event freshness reached 3 seconds in one observation, departure aggregations exhibited approximately 10 minutes of lag. Watermark behaviour may account for this discrepancy, although the underlying cause has not been confirmed.
 
-**Schema evolution:** The Databricks archive contained
-21,920 records, including 883 version-2 records with
-renamed fields. The strict Silver transformation excluded
-those records. This demonstrated the need for explicit
-schema compatibility and normalization.
+**Schema evolution:** The Databricks archive contained 21,920 records, of which 883 were version-2 records with renamed fields. These were excluded by the strict Silver transformation, demonstrating the importance of explicit schema compatibility and normalisation.
 
-**Machine learning:** On 2,602 historical OCEAN shipments,
-adding carrier information improved test accuracy from
-54.93% to 72.86%. The result is observational and cannot
-be generalized directly to Helix Pharma AIR shipments.
+**Machine learning:** Across 2,602 historical OCEAN shipments, incorporating carrier information improved test accuracy from 54.93% to 72.86%. However, this observational result cannot be generalised directly to Helix Pharma's AIR shipments.
 
-**Continuous integration:** I deliberately introduced a
-Terraform formatting error on a separate branch. CI failed,
-then passed after correction. The pull request was merged
-and the main-branch CI run verified green.
+**Continuous integration:** I deliberately introduced a Terraform formatting error on a separate branch to verify that CI would reject an invalid change. The checks failed as expected and passed following correction. The pull request was subsequently merged, and the CI checks on the main branch passed.
 
-**Operational monitoring:** I published a synthetic message
-with a temporary 180-second backlog threshold. An incident
-and email appeared approximately 10 minutes after publication.
-I removed the test message, verified recovery and restored
-the 60-second threshold.
+**Operational monitoring:** Using a temporary 180-second backlog threshold, I published a synthetic message. An incident and email notification followed approximately 10 minutes later. I then removed the test message, verified recovery and reinstated the 60-second threshold.
 
-These experiments informed the proposed simpler production
-architecture and highlighted the difference between
-functional tests and sustained service-level guarantees.
+These experiments informed the proposed simpler production architecture, whilst demonstrating the distinction between functional validation and sustained service-level guarantees.
 
-## 4. Meeting the targets: freshness, reliability, budget
+## 4. Meeting the targets: freshness, reliability and budget
 
 | Target | Observed result | Assessment |
 |---|---|---|
 | Freshness: 60 seconds | 3-second point observation | Sustained SLA unverified |
-| Reliability: 99% per lane | 96.97%-97.67% | Not met |
-| Budget: USD 60/month | Continuous coursework design exceeds nominal budget | Not demonstrated |
+| Reliability: 99% per lane | 96.97%–97.67% | Not met |
+| Original budget: USD 60/month | Continuous coursework design exceeds the budget | Not demonstrated |
 
 ### Freshness
 
-Session 7 measured the age of the latest BigQuery event
-at 3 seconds. This is not a sustained end-to-end latency
-distribution or a customer-specific percentile.
+Session 7 recorded the age of the latest BigQuery event at 3 seconds. Although encouraging, this isolated observation does not establish a sustained end-to-end latency distribution or a customer-specific percentile.
 
-The configured monitoring policy alerts when the oldest
-unacknowledged AIR Dataflow subscription message exceeds
-60 seconds for 60 seconds. Monitoring delays mean that
-this policy cannot guarantee detection before an SLA breach.
+The monitoring policy raises an alert when the oldest unacknowledged message on the AIR Dataflow subscription exceeds 60 seconds for 60 seconds. Owing to monitoring delays, detection before an SLA breach cannot be guaranteed.
 
 ### Reliability
 
@@ -171,50 +96,58 @@ Session 10 reproduced the original historical results:
 | SIN to LHR | 41/42 | 97.62% |
 | HKG to LAX | 42/43 | 97.67% |
 
-Overall, 115 of 118 shipments arrived within the
-24-hour tolerance, giving 97.46% reliability.
+Overall, 115 of 118 shipments arrived within the 24-hour tolerance, corresponding to a reliability figure of 97.46%.
 
-The exact timestamp comparison confirmed the original
-whole-hour calculation. All three lanes fail the target.
+An exact timestamp comparison confirmed the original whole-hour calculation. Despite being relatively close to the required threshold, none of the three lanes meets the target.
 
-A separate streaming sample contained nine arrived
-shipments, eight without recorded delay. Its 88.89%
-indicator uses a different definition and cannot replace
-the historical KPI.
+A separate streaming sample comprised nine shipments that had arrived, eight of which had no recorded delay. The resulting 88.89% indicator is based on a different definition and should not be treated as a substitute for the historical KPI.
 
-The platform improves visibility into carrier delays,
-but cannot itself guarantee physical carrier punctuality.
+The platform therefore improves visibility into carrier delays but cannot, in itself, guarantee physical carrier punctuality.
 
 See [customer metrics](metrics.md).
 
 ### Budget
 
-Historical gross cloud usage cost was EUR 49.19 from
-16 November to 12 December, with EUR 9.02 remaining
-after reported non-promotional savings and before
-promotional credits.
+Between 16 November and 12 December, gross cloud expenditure amounted to EUR 49.19. Following reported non-promotional savings, EUR 9.02 remained before promotional credits were applied.
 
-Using historical effective unit rates and a 730-hour
-monthly estimate, continuous Dataflow costs approximately
-EUR 147.89 and GKE management approximately EUR 66.16.
+Based on historical effective unit rates and a 730-hour month, continuous Dataflow operation would cost approximately EUR 147.89, with GKE management adding approximately EUR 66.16.
 
-Their combined illustrative gross cost is EUR 214.05
-per month, excluding other platform costs.
+This gives an illustrative combined gross cost of EUR 214.05 per month, excluding other platform costs.
 
-The configured monthly budget is EUR 60 because the
-billing account uses euros. This is not an exact
-conversion of the customer's USD 60 target.
+As the billing account operates in euros, the configured monthly budget is EUR 60 rather than an exact conversion of the customer's original USD 60 target.
 
-The first cost-reduction priority is to remove unnecessary
-Kafka/GKE dependence and evaluate event-driven processing
-instead of continuous Dataflow for the AIR path.
+The immediate cost-reduction priority is therefore to remove unnecessary Kafka/GKE dependencies and evaluate event-driven processing as an alternative to continuous Dataflow on the AIR path.
 
-This sacrifices some unified streaming and replay
-capabilities and requires new implementation and testing.
-Production cost and sustained freshness remain unverified.
+Although this could reduce operational overhead, it would come at the expense of certain unified streaming and replay capabilities and would require further implementation and testing. Production costs and sustained freshness remain unverified.
 
 See [cost estimate](cost-estimate.md).
 
 ## 5. The redesign
 
-Reserved for the Session 11 evolution brief.
+The evolution brief requires the platform to accommodate 25 shippers and four times the current event volume, alongside a monthly availability target of 99.5% and a regional RPO of one hour.
+
+Rather than replacing the platform entirely, V2 retains Pub/Sub, Dataflow, Cloud Storage, BigQuery and monitoring, whilst removing routine dependencies on Kafka/GKE, App Engine and Dataproc.
+
+Authenticated Cloud Run ingestion, archive-first processing and tenant-specific datasets and archives would allow processing infrastructure to be shared without compromising customer data isolation. Automated onboarding and offboarding address the 30-day deletion requirement.
+
+Routine Spark analytics would be replaced by scheduled BigQuery SQL. Separate staging and production environments, remote Terraform state, reviewed deployments and runbooks would support the expanded engineering team.
+
+Regional managed services and secondary-region recovery copies would reduce reliance on a single zone. A regional RTO of two hours is proposed, subject to recovery testing.
+
+The customer API would provide authenticated, tenant-scoped access with quotas, with delivery timing subject to agreement. Daily benchmarks would be produced through restricted aggregation and privacy suppression controls.
+
+For Helix Pharma, original events and traceable report corrections must be retained for seven years. Firestore incident state and Cloud Tasks escalation would support acknowledgement by a named person within ten minutes. Retention exceptions and staffed, round-the-clock on-call coverage require approval.
+
+The estimated monthly cost amounts to USD 1,938 for 25 shippers, equivalent to USD 77.52 per shipper. This compares favourably with the revised launch budget of USD 200 and the redesign target of USD 100. An additional shipper would cost an estimated USD 41.28, provided sufficient shared processing capacity is available.
+
+Migration is planned over six weeks, covering preparation, historical backfill, parallel processing, controlled cutover and retirement. Reconciliation and rollback gates would safeguard existing data and service continuity. Three weeks of dual running would add an estimated USD 517.81 above the V2 baseline.
+
+The redesign should therefore be regarded as a proposal rather than a production-ready solution. Cost, sustained freshness, availability, recovery, isolation, benchmark privacy and acknowledgement performance would all require validation.
+
+Supporting documents:
+
+- [V2 architecture](architecture/v2.md)
+- [Requirement impact analysis](redesign/impact.md)
+- [Architecture decisions](adr/)
+- [Cost estimate](cost-estimate.md)
+- [Migration plan](redesign/migration-plan.md)
