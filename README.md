@@ -368,6 +368,8 @@ without reviewing the consequences.
 - [Week 3 assessment](docs/week-3.md)
 - [Production cost estimate](docs/cost-estimate.md)
 - [Project report](docs/project-report.md)
+- [Architecture board presentation](docs/Helix_Pharma_Architecture_Board.pptx)
+- [AI learning and architecture prompts](project/prompts/helix-pharma-prompts.md)
 - [Implemented V1 architecture](docs/architecture/v1.md)
 - [Proposed V2 architecture](docs/architecture/v2.md)
 - [Redesign impact analysis](docs/redesign/impact.md)
